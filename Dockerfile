@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         intl \
         mbstring \
         opcache \
+        pcntl \
         pdo_mysql \
         pdo_pgsql \
         sockets \
