@@ -125,28 +125,34 @@ class AdminRbacSeeder extends Seeder
             }
         }
 
-        $superEmail = env('LUCKYPLAY_SUPER_ADMIN_EMAIL', env('LUCKYPLAY_ADMIN_EMAIL'));
-        $superPass = env('LUCKYPLAY_SUPER_ADMIN_PASSWORD', env('LUCKYPLAY_ADMIN_PASSWORD'));
+        $superEmail = trim((string) (env('LUCKYPLAY_SUPER_ADMIN_EMAIL') ?: env('LUCKYPLAY_ADMIN_EMAIL') ?: ''));
+        $superPass = (string) (env('LUCKYPLAY_SUPER_ADMIN_PASSWORD') ?: env('LUCKYPLAY_ADMIN_PASSWORD') ?: '');
 
-        if ($superEmail && $superPass) {
-            $normalizedSuperEmail = strtolower(trim((string) $superEmail));
+        if ($superEmail !== '' && $superPass !== '') {
+            $normalizedSuperEmail = strtolower($superEmail);
             SuperAdmin::query()->updateOrCreate(
                 ['email' => $normalizedSuperEmail],
                 [
                     'name' => 'LuckyPlay Super User',
-                    'password' => Hash::make((string) $superPass),
+                    'password' => Hash::make($superPass),
                     'is_active' => true,
                 ]
             );
 
+            if (config('luckyplay.super_admin.sync_single', false)) {
+                SuperAdmin::query()->where('email', '!=', $normalizedSuperEmail)->delete();
+            }
+
             // Guarantee no Super Admin account lingers inside Partner Admin admin_users table
             AdminUser::query()->where('email', $normalizedSuperEmail)->delete();
+        } else {
+            $this->command?->warn('LUCKYPLAY_SUPER_ADMIN_EMAIL or LUCKYPLAY_SUPER_ADMIN_PASSWORD is empty; SuperAdmin account was not seeded.');
         }
 
-        // Seed official Default House Club Partner Admin for direct homepage visitors without a partner link
+        // Seed official Default House Club Partner Admin only when explicitly enabled (enabled locally/testing, disabled on clean prod deploy)
         $defaultClubCode = strtoupper(trim((string) config('luckyplay.default_referral_code', 'LPCLUB01')));
         $tenantRoleId = AdminRole::query()->where('slug', AdminRole::TENANT_ADMIN)->value('id');
-        if ($defaultClubCode !== '' && $tenantRoleId && $royalPlan) {
+        if (config('luckyplay.seed_house_club', true) && $defaultClubCode !== '' && $tenantRoleId && $royalPlan) {
             $houseEmail = 'club.'.strtolower($defaultClubCode).'@luckyplay.local';
             $houseAdmin = AdminUser::query()->firstOrNew(['referral_code' => $defaultClubCode]);
             if (! $houseAdmin->exists) {

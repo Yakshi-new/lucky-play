@@ -17,7 +17,7 @@
     </div>
 
     @if ($errors->any())
-        <div class="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-sm">
+        <div role="alert" class="mb-4 p-3 rounded-xl bg-red-950/80 border border-red-400/50 text-red-100 text-sm font-medium">
             {{ $errors->first() }}
         </div>
     @endif
@@ -25,20 +25,43 @@
     <form method="POST" action="{{ route('super-admin.login.submit') }}" class="space-y-4">
         @csrf
         <div>
-            <label class="block text-xs font-semibold text-[#F4D77B] uppercase tracking-wider mb-1.5">Super Admin Email</label>
-            <input type="email" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-[#D4AF37]/35 text-white focus:outline-none focus:border-[#F4D77B]">
+            <label for="super-email" class="block text-xs font-semibold text-[#F4D77B] uppercase tracking-wider mb-1.5">Super Admin Email</label>
+            <input id="super-email" type="email" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"
+                placeholder="Enter super admin email"
+                class="lp-royal-dark-input">
         </div>
         <div>
-            <label class="block text-xs font-semibold text-[#F4D77B] uppercase tracking-wider mb-1.5">Master Password</label>
-            <input type="password" name="password" required autocomplete="current-password"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-[#D4AF37]/35 text-white focus:outline-none focus:border-[#F4D77B]">
+            <label for="super-password" class="block text-xs font-semibold text-[#F4D77B] uppercase tracking-wider mb-1.5">Master Password</label>
+            <div class="relative">
+                <input id="super-password" type="password" name="password" required autocomplete="current-password"
+                    placeholder="Enter master password"
+                    class="lp-royal-dark-input pr-16">
+                <button type="button" id="toggle-super-password"
+                    aria-label="Show password"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#F4D77B] hover:bg-white/10 transition">
+                    Show
+                </button>
+            </div>
         </div>
-        <label class="flex items-center gap-2 text-sm text-white/75">
-            <input type="checkbox" name="remember" class="rounded bg-black/50 border-[#D4AF37]/40"> Keep Master session
+        <label for="super-remember" class="flex items-center gap-2 text-sm text-white/80 cursor-pointer">
+            <input id="super-remember" type="checkbox" name="remember" class="rounded bg-black/50 border-[#D4AF37]/40 text-[#D4AF37]"> Keep Master session
         </label>
         <button type="submit" class="w-full lp-btn-royal-gold py-3 font-extrabold text-sm">Access Master Console</button>
     </form>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const pwdInput = document.getElementById('super-password');
+    const toggleBtn = document.getElementById('toggle-super-password');
+    if (pwdInput && toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+            const reveal = pwdInput.type === 'password';
+            pwdInput.type = reveal ? 'text' : 'password';
+            toggleBtn.textContent = reveal ? 'Hide' : 'Show';
+            toggleBtn.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+        });
+    }
+});
+</script>
 </body>
 </html>

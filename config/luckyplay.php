@@ -13,12 +13,14 @@ return [
     'redeemable_coins' => false,
     'peer_to_peer_transfers' => false,
     'require_admin_referral' => (bool) env('LUCKYPLAY_REQUIRE_ADMIN_REFERRAL', true),
+    'seed_house_club' => (bool) env('LUCKYPLAY_SEED_HOUSE_CLUB', true),
     'default_referral_code' => env('LUCKYPLAY_DEFAULT_REFERRAL_CODE', 'LPCLUB01'),
 
     'super_admin' => [
         'path' => trim((string) env('LUCKYPLAY_SUPER_ADMIN_PATH', 'super-admin'), '/'),
         'email' => env('LUCKYPLAY_SUPER_ADMIN_EMAIL', env('LUCKYPLAY_ADMIN_EMAIL')),
         'login_url' => env('LUCKYPLAY_SUPER_ADMIN_LOGIN_URL'),
+        'sync_single' => (bool) env('LUCKYPLAY_SYNC_SINGLE_SUPER_ADMIN', false),
     ],
     'admin_login_url' => env('LUCKYPLAY_ADMIN_LOGIN_URL'),
 

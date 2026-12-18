@@ -1,0 +1,91 @@
+services:
+  - type: web
+    name: luckyplay-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /up
+    envVars:
+      - key: APP_NAME
+        value: LuckyPlay
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        generateValue: true
+      - key: APP_URL
+        sync: false
+      - key: LUCKYPLAY_TIMEZONE
+        value: Asia/Kolkata
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: SESSION_DRIVER
+        value: database
+      - key: CACHE_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: BROADCAST_CONNECTION
+        value: "null"
+      - key: DB_CONNECTION
+        value: mysql
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_DATABASE
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: MYSQL_ATTR_SSL_CA
+        sync: false
+      - key: MAIL_MAILER
+        value: smtp
+      - key: MAIL_SCHEME
+        value: tls
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: LuckyPlay
+      - key: LUCKYPLAY_TEST_RESULT_OVERRIDE
+        value: "false"
+      - key: TRUST_PROXIES
+        value: "*"
+      - key: LUCKYPLAY_SUPER_ADMIN_PATH
+        value: super-admin
+      - key: LUCKYPLAY_SUPER_ADMIN_EMAIL
+        sync: false
+      - key: LUCKYPLAY_SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: LUCKYPLAY_ADMIN_EMAIL
+        sync: false
+      - key: LUCKYPLAY_ADMIN_PASSWORD
+        sync: false
+      - key: LUCKYPLAY_SYNC_SINGLE_SUPER_ADMIN
+        value: "true"
+      - key: LUCKYPLAY_SEED_HOUSE_CLUB
+        value: "false"
+      - key: LUCKYPLAY_CLEAN_DEPLOY
+        value: "false"
+      - key: LUCKYPLAY_DEFAULT_REFERRAL_CODE
+        value: ""
+      - key: LUCKYPLAY_JOIN_BONUS_COINS
+        value: "100"
+      - key: LUCKYPLAY_PLAYER_REFERRAL_ENABLED
+        value: "true"
+      - key: LUCKYPLAY_PLAYER_REFERRAL_BONUS_COINS
+        value: "50"
+      - key: LUCKYPLAY_PLAYER_REFERRAL_DAILY_CAP
+        value: "10"

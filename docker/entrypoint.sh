@@ -32,7 +32,9 @@ require 'vendor/autoload.php';
 echo App\Modules\Games\Models\Game::query()->count();
 " 2>/dev/null || echo "0")"
 
-if [ "${GAMES_COUNT}" = "0" ]; then
+if [ "${LUCKYPLAY_CLEAN_DEPLOY:-false}" = "true" ]; then
+    php artisan luckyplay:clean-db --force
+elif [ "${GAMES_COUNT}" = "0" ]; then
     php artisan db:seed --force
 else
     php artisan db:seed --class=AdminRbacSeeder --force

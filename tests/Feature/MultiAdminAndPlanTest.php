@@ -12,6 +12,7 @@ use App\Modules\Auth\Services\PhoneAuthService;
 use App\Modules\Games\Models\Game;
 use App\Modules\Games\Services\RoundEngineService;
 use App\Modules\Wallet\Models\CoinTransaction;
+use App\Modules\Wallet\Models\CoinWallet;
 use App\Modules\Wallet\Services\WalletService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -553,5 +554,33 @@ class MultiAdminAndPlanTest extends TestCase
             'pin' => '1234',
             'referral_code' => $p1Code,
         ])->assertStatus(422)->assertJsonValidationErrors('referral_code');
+    }
+
+    public function test_clean_live_database_command_keeps_only_super_admin_and_base_config(): void
+    {
+        $this->postJson('/api/v1/auth/phone/register', [
+            'full_name' => 'Temp Player',
+            'phone' => '9888888801',
+            'pin' => '1234',
+            'referral_code' => 'LPPART01',
+        ])->assertCreated();
+
+        config([
+            'luckyplay.seed_house_club' => false,
+            'luckyplay.super_admin.sync_single' => true,
+        ]);
+
+        $this->artisan('luckyplay:clean-db', ['--force' => true])
+            ->assertExitCode(0);
+
+        $this->assertSame(0, User::query()->count());
+        $this->assertSame(0, AdminUser::query()->count());
+        $this->assertSame(0, CoinWallet::query()->count());
+        $this->assertSame(1, SuperAdmin::query()->count());
+        $this->assertSame(
+            strtolower(trim((string) env('LUCKYPLAY_SUPER_ADMIN_EMAIL'))),
+            SuperAdmin::query()->value('email')
+        );
+        $this->assertSame(4, Game::query()->where('is_enabled', true)->count());
     }
 }

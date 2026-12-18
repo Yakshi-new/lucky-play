@@ -107,6 +107,38 @@
     @apply placeholder:text-[#77717A] focus:border-[#C8102E] focus:bg-white focus:outline-none transition;
   }
 
+  .lp-royal-dark-input {
+    width: 100%;
+    padding: 0.68rem 0.95rem;
+    border-radius: 0.75rem;
+    background-color: rgba(12, 8, 10, 0.78);
+    border: 1px solid rgba(212, 175, 55, 0.42);
+    color: #FFFFFF;
+    caret-color: #F4D77B;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .lp-royal-dark-input::placeholder {
+    color: rgba(255, 255, 255, 0.48);
+    opacity: 1;
+  }
+
+  .lp-royal-dark-input:focus {
+    outline: none;
+    background-color: rgba(12, 8, 10, 0.92);
+    border-color: #F4D77B;
+    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2);
+  }
+
+  .lp-royal-dark-input:-webkit-autofill,
+  .lp-royal-dark-input:-webkit-autofill:hover,
+  .lp-royal-dark-input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #FFFFFF;
+    caret-color: #F4D77B;
+    -webkit-box-shadow: 0 0 0 1000px #160F13 inset;
+    transition: background-color 9999s ease-out 0s;
+  }
+
   .lp-wheel-3d-stage {
     perspective: 960px;
   }
