@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\PerformanceHeadersMiddleware;
 use App\Modules\Admin\Middleware\AdminAuthenticate;
 use App\Modules\Admin\Middleware\RequireAdminPermission;
 use App\Modules\Auth\Middleware\EnsureUserIsActive;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'user.active' => EnsureUserIsActive::class,
         ]);
 
+        $middleware->prepend(PerformanceHeadersMiddleware::class);
         $middleware->appendToGroup('web', EnsureAgeVerified::class);
         $middleware->prependToPriorityList(
             AuthenticatesRequests::class,

@@ -6,21 +6,28 @@
     <div>
         <a href="{{ route('admin.users.index') }}" class="text-xs text-amber-400 hover:underline">&larr; Back to Users</a>
         <h1 class="text-2xl font-bold text-white mt-1">{{ $user->profile?->full_name ?? $user->name }}</h1>
-        <p class="text-xs text-slate-400">UUID: {{ $user->uuid }} • Email: {{ $user->email ?? 'Guest Only' }} • Type: {{ $user->account_type }}</p>
+        <p class="text-xs text-slate-400">UUID: {{ $user->uuid }} • Phone: {{ $user->phone ?? '—' }} • Email: {{ $user->email ?? '—' }} • Admin: {{ $user->admin?->referral_code ?? 'None' }} • Code: {{ $user->player_referral_code ?? '—' }} @if($user->referredBy) • Invited By: {{ $user->referredBy->name }} ({{ $user->referredBy->player_referral_code }}) @endif</p>
     </div>
-    @if (Auth::guard('admin')->user()?->hasPermission('users.suspend'))
-        @if ($user->status === 'active')
-            <form method="POST" action="{{ route('admin.users.suspend', $user) }}" class="flex gap-2">
+    @if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('users.suspend'))
+        <div class="flex flex-wrap gap-2">
+            <form method="POST" action="{{ route('admin.users.reset-pin', $user) }}" class="flex gap-2">
                 @csrf
-                <input type="text" name="reason" placeholder="Suspension reason..." required class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
-                <button class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">Suspend</button>
+                <input type="text" name="new_pin" minlength="4" placeholder="New Mobile PIN..." required class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white w-36">
+                <button class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold">Reset PIN</button>
             </form>
-        @else
-            <form method="POST" action="{{ route('admin.users.unsuspend', $user) }}">
-                @csrf
-                <button class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">Reactivate Account</button>
-            </form>
-        @endif
+            @if ($user->status === 'active')
+                <form method="POST" action="{{ route('admin.users.suspend', $user) }}" class="flex gap-2">
+                    @csrf
+                    <input type="text" name="reason" placeholder="Suspension reason..." required class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
+                    <button class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">Suspend</button>
+                </form>
+            @else
+                <form method="POST" action="{{ route('admin.users.unsuspend', $user) }}">
+                    @csrf
+                    <button class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">Reactivate Account</button>
+                </form>
+            @endif
+        </div>
     @endif
 </div>
 

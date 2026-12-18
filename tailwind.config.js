@@ -6,6 +6,9 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'Manrope', 'Plus Jakarta Sans', 'Segoe UI', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+      },
       colors: {
         obsidian: {
           950: '#07090F',
@@ -26,6 +29,20 @@ export default {
           text: '#F8FAFC',
           secondary: '#CBD5E1',
           muted: '#8595B2',
+        },
+        royal: {
+          red: '#8B0000',
+          crimson: '#720000',
+          ruby: '#C8102E',
+          bright: '#E31B23',
+          gold: '#D4AF37',
+          'gold-light': '#F4D77B',
+          ivory: '#F7F4EF',
+          ink: '#191316',
+          muted: '#77717A',
+          border: '#F0D9D5',
+          success: '#168B48',
+          amber: '#C9820B',
         },
       },
     },

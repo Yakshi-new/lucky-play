@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Modules\Admin\Models\AdminRole;
 use App\Modules\Admin\Models\AdminUser;
+use App\Modules\Admin\Models\SuperAdmin;
 use App\Modules\Games\Models\Game;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -96,18 +97,16 @@ class AdminRbacAndSiteTest extends TestCase
 
     public function test_super_admin_can_update_games_and_logs_audit_entry(): void
     {
-        $superRole = AdminRole::query()->where('slug', AdminRole::SUPER_ADMIN)->firstOrFail();
-        $superAdmin = AdminUser::query()->create([
+        $superAdmin = SuperAdmin::query()->create([
             'name' => 'Super Admin',
             'email' => 'super@luckyplay.test',
             'password' => Hash::make('test-pass-123'),
-            'admin_role_id' => $superRole->id,
             'is_active' => true,
         ]);
 
         $game = Game::query()->where('slug', 'lucky_wheel')->firstOrFail();
 
-        $this->actingAs($superAdmin, 'admin')
+        $this->actingAs($superAdmin, 'super_admin')
             ->put("/admin/games/{$game->id}", [
                 'name' => 'Lucky Wheel',
                 'description' => 'Updated wheel description',
@@ -119,7 +118,8 @@ class AdminRbacAndSiteTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseHas('games', ['id' => $game->id, 'min_coins' => 20, 'max_coins' => 2500]);
-        $this->assertDatabaseHas('admin_activity_logs', ['admin_user_id' => $superAdmin->id, 'action' => 'game.update']);
+        $this->assertDatabaseHas('super_admin_activity_logs', ['super_admin_id' => $superAdmin->id, 'action' => 'game.update']);
+        $this->assertDatabaseMissing('admin_users', ['email' => 'super@luckyplay.test']);
     }
 
     public function test_local_apk_download_serves_valid_mime_type_when_debug_apk_exists(): void
@@ -139,29 +139,36 @@ class AdminRbacAndSiteTest extends TestCase
         // Production with debug=false must not serve debug APKs
         config(['app.debug' => false, 'app.env' => 'production']);
         $this->app->detectEnvironment(fn () => 'production');
-        $this->withCookie('luckyplay_age_verified', '1')
-            ->get('/download/app')
-            ->assertNotFound();
 
-        // Production serves luckyplay-release.apk when present
         $releaseApk = public_path('downloads/luckyplay-release.apk');
-        $createdTemp = false;
-        if (! is_file($releaseApk)) {
+        $backupApk = $releaseApk.'.testbak';
+        $movedExisting = false;
+        if (is_file($releaseApk)) {
+            rename($releaseApk, $backupApk);
+            $movedExisting = true;
+        }
+
+        try {
+            $this->withCookie('luckyplay_age_verified', '1')
+                ->get('/download/app')
+                ->assertNotFound();
+
+            // Production serves luckyplay-release.apk when present
             if (! is_dir(dirname($releaseApk))) {
                 mkdir(dirname($releaseApk), 0775, true);
             }
             file_put_contents($releaseApk, 'dummy-release-apk');
-            $createdTemp = true;
-        }
 
-        try {
             $releaseRes = $this->withCookie('luckyplay_age_verified', '1')
                 ->get('/download/app')
                 ->assertOk();
             $this->assertStringContainsString('LuckyPlay.apk', (string) $releaseRes->headers->get('Content-Disposition'));
         } finally {
-            if ($createdTemp && is_file($releaseApk)) {
+            if (is_file($releaseApk)) {
                 unlink($releaseApk);
+            }
+            if ($movedExisting && is_file($backupApk)) {
+                rename($backupApk, $releaseApk);
             }
         }
     }

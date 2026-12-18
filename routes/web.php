@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Admin\Services\ReferralService;
 use App\Modules\PublicSite\Controllers\PlayerWebController;
 use App\Modules\PublicSite\Controllers\PublicSiteController;
 use Illuminate\Http\Request;
@@ -7,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public Informational & SEO Pages
 Route::get('/', [PublicSiteController::class, 'home'])->name('home');
+Route::get('/r/{code}', [PublicSiteController::class, 'referralLanding'])->name('referral.landing');
 Route::get('/about', [PublicSiteController::class, 'about'])->name('about');
 Route::get('/games', [PublicSiteController::class, 'games'])->name('games');
 Route::get('/how-to-play', [PublicSiteController::class, 'howToPlay'])->name('how-to-play');
@@ -17,19 +19,43 @@ Route::post('/contact', [PublicSiteController::class, 'submitContact'])->name('c
 Route::get('/privacy-policy', [PublicSiteController::class, 'privacy'])->name('privacy');
 Route::get('/terms-and-conditions', [PublicSiteController::class, 'terms'])->name('terms');
 
-Route::get('/download/app', function () {
+Route::get('/download/app', function (Request $request, ReferralService $referralService) {
+    $refCode = strtoupper(trim((string) ($request->query('ref') ?: session('pending_referral_code', ''))));
+    if ($refCode !== '') {
+        $target = $referralService->findActiveLandingTarget($refCode);
+        if ($target) {
+            $referralService->recordDownloadClick(
+                $target['admin'],
+                $request,
+                $target['referrer'],
+                $target['referral_code'],
+            );
+            session(['pending_referral_code' => $target['referral_code']]);
+        }
+    }
+
     $releaseCandidates = [
         public_path('downloads/luckyplay-release.apk'),
         storage_path('app/luckyplay-release.apk'),
     ];
+    $debugCandidates = [
+        base_path('../android/app/build/outputs/apk/debug/app-debug.apk'),
+        storage_path('app/luckyplay-debug.apk'),
+    ];
 
-    $apkPath = collect($releaseCandidates)->first(fn (string $path) => is_file($path));
+    $apkPath = null;
+    $isLocalOrTesting = app()->environment(['local', 'testing']);
 
-    if (! $apkPath && (app()->environment(['local', 'testing']) || config('app.debug'))) {
-        $debugCandidates = [
-            base_path('../android/app/build/outputs/apk/debug/app-debug.apk'),
-            storage_path('app/luckyplay-debug.apk'),
-        ];
+    // On local LAN dev/testing, prefer the freshly built LAN debug APK unless ?channel=release is requested
+    if ($isLocalOrTesting && $request->query('channel') !== 'release') {
+        $apkPath = collect($debugCandidates)->first(fn (string $path) => is_file($path));
+    }
+
+    if (! $apkPath) {
+        $apkPath = collect($releaseCandidates)->first(fn (string $path) => is_file($path));
+    }
+
+    if (! $apkPath && ($isLocalOrTesting || config('app.debug'))) {
         $apkPath = collect($debugCandidates)->first(fn (string $path) => is_file($path));
     }
 
@@ -61,10 +87,12 @@ Route::post('/age-verification', function (Request $request) {
     return redirect()->to($returnTo)->cookie(cookie()->forever('luckyplay_age_verified', '1'));
 })->name('age-verification.store');
 
-// Player Web Authentication & Email OTP
+// Player Web Authentication (Mobile + PIN & Email OTP under Admin Referral)
 Route::get('/login', [PlayerWebController::class, 'showLogin'])->name('login');
 Route::get('/register', [PlayerWebController::class, 'showRegister'])->name('register');
 Route::post('/auth/guest-play', [PlayerWebController::class, 'guestPlay'])->name('web.guest');
+Route::post('/auth/phone/register', [PlayerWebController::class, 'phoneRegister'])->middleware('throttle:guest')->name('web.phone.register');
+Route::post('/auth/phone/login', [PlayerWebController::class, 'phoneLogin'])->middleware('throttle:phone-login')->name('web.phone.login');
 Route::post('/auth/otp/send', [PlayerWebController::class, 'sendOtp'])->middleware('throttle:otp')->name('web.otp.send');
 Route::post('/auth/otp/verify', [PlayerWebController::class, 'verifyOtp'])->middleware('throttle:otp')->name('web.otp.verify');
 Route::post('/logout', [PlayerWebController::class, 'logout'])->name('logout');

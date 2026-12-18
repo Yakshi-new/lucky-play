@@ -102,11 +102,16 @@ class GuestAuthService
                     description: 'Welcome Guest Lucky Coins Bonus',
                 );
 
+                $verifiedBonus = (int) SystemSetting::getValue(
+                    'registration_bonus_coins',
+                    config('luckyplay.wallet.email_verification_bonus', 2000)
+                );
+
                 $this->notificationService->send(
                     user: $user,
                     type: 'guest_welcome',
                     title: 'Welcome to LuckyPlay!',
-                    message: "You received {$initialCoins} free Lucky Coins. Verify your email anytime to unlock 2,000 bonus coins!",
+                    message: "You received {$initialCoins} free Lucky Coins. Verify your email anytime to unlock ".number_format($verifiedBonus).' bonus coins!',
                     data: ['coins' => $initialCoins],
                 );
 

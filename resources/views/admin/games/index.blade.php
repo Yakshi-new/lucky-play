@@ -35,7 +35,7 @@
     @endforeach
 </div>
 
-@if (Auth::guard('admin')->user()?->hasPermission('games.manage'))
+@if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('games.manage'))
 <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
     <h2 class="text-lg font-semibold text-white mb-4">Create New Game</h2>
     <form method="POST" action="{{ route('admin.games.store') }}" enctype="multipart/form-data" class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">

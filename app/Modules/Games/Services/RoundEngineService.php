@@ -13,6 +13,7 @@ use App\Modules\Realtime\Events\RoundLocked;
 use App\Modules\Realtime\Events\RoundOpened;
 use App\Modules\Wallet\Models\CoinTransaction;
 use App\Modules\Wallet\Services\WalletService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -88,6 +89,11 @@ class RoundEngineService
 
     public function tickExpiredRoundsIfNeeded(): void
     {
+        $earliestLockTs = $this->getCachedEarliestLockTs();
+        if ($earliestLockTs !== null && now()->timestamp < $earliestLockTs) {
+            return;
+        }
+
         $hasExpired = GameRound::query()
             ->whereIn('status', [
                 GameRound::STATUS_OPEN,
@@ -99,6 +105,41 @@ class RoundEngineService
 
         if ($hasExpired) {
             $this->tickAllGames();
+        }
+
+        $this->refreshEarliestLockCache();
+    }
+
+    protected function getCachedEarliestLockTs(): ?int
+    {
+        try {
+            $val = Cache::get('luckyplay:rounds:earliest_lock_ts');
+
+            return is_numeric($val) ? (int) $val : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    protected function refreshEarliestLockCache(): void
+    {
+        try {
+            $nextLock = GameRound::query()
+                ->whereIn('status', [
+                    GameRound::STATUS_OPEN,
+                    GameRound::STATUS_LOCKED,
+                    GameRound::STATUS_RESULT_GENERATED,
+                ])
+                ->min('locks_at');
+
+            if ($nextLock) {
+                $ts = Carbon::parse($nextLock)->timestamp;
+                Cache::put('luckyplay:rounds:earliest_lock_ts', $ts, 60);
+            } else {
+                Cache::forget('luckyplay:rounds:earliest_lock_ts');
+            }
+        } catch (\Throwable) {
+            // Non-fatal if cache is unavailable
         }
     }
 
@@ -155,6 +196,7 @@ class RoundEngineService
 
             if ($created) {
                 $this->gameCacheService->invalidateActiveRound($game->slug);
+                $this->refreshEarliestLockCache();
                 event(new RoundOpened($game->slug, $created));
             }
 
@@ -217,6 +259,8 @@ class RoundEngineService
 
                 $this->gameCacheService->invalidateActiveRound($lockedRound->game->slug);
                 $this->gameCacheService->invalidateLeaderboard();
+                $this->gameCacheService->invalidateRecentResults();
+                $this->refreshEarliestLockCache();
                 event(new ResultPublished($lockedRound->game->slug, $lockedRound, $resultModel));
             }
 

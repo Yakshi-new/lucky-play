@@ -23,6 +23,10 @@ class GameController extends Controller
     {
         $roundEngineService->tickExpiredRoundsIfNeeded();
         $games = $cacheService->getGamesCatalog();
+        $authUser = $this->resolveOptionalUser($request)?->loadMissing('admin.role', 'admin.plan');
+        if ($authUser && $authUser->admin) {
+            $games = $games->filter(fn (Game $g) => $g->is_coming_soon || $authUser->admin->allowsGame($g->slug))->values();
+        }
         $baseHost = $request->getSchemeAndHttpHost();
 
         $payload = $games->map(function (Game $game) use ($cacheService, $roundEngineService, $baseHost) {
@@ -72,6 +76,23 @@ class GameController extends Controller
     ): JsonResponse {
         $game = Game::query()->with('activeOptions')->where('slug', $slug)->firstOrFail();
 
+        $user = $this->resolveOptionalUser($request);
+        if ($user && $user->admin_user_id) {
+            $admin = $user->admin()->with(['role', 'plan'])->first();
+            if (! $admin || ! $admin->isPlanActive()) {
+                return response()->json([
+                    'error_code' => 'PLAN_EXPIRED',
+                    'message' => 'Your assigned Partner Admin\'s plan is currently expired or suspended.',
+                ], 403);
+            }
+            if (! $admin->allowsGame($slug)) {
+                return response()->json([
+                    'error_code' => 'GAME_NOT_IN_PLAN',
+                    'message' => 'This game is not enabled under your Partner Admin\'s plan.',
+                ], 403);
+            }
+        }
+
         $round = $game->isPlayable()
             ? $roundEngineService->ensureFreshOpenRound($game)
             : null;
@@ -92,7 +113,6 @@ class GameController extends Controller
             ]);
 
         $userPredictions = [];
-        $user = $this->resolveOptionalUser($request);
         if ($user && $round) {
             $userPredictions = GamePrediction::query()
                 ->with('option')
@@ -241,8 +261,9 @@ class GameController extends Controller
 
     protected function resolveOptionalUser(Request $request): ?User
     {
-        if ($request->user()) {
-            return $request->user();
+        $user = $request->user('sanctum') ?? $request->user('web');
+        if ($user instanceof User) {
+            return $user;
         }
         $bearer = $request->bearerToken();
         if (! $bearer) {

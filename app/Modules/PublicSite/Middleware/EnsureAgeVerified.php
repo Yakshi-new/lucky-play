@@ -10,9 +10,11 @@ class EnsureAgeVerified
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $superPath = trim((string) config('luckyplay.super_admin.path', 'super-admin'), '/') ?: 'super-admin';
+
         if (
             $request->routeIs('age-verification.*')
-            || $request->is('admin', 'admin/*')
+            || $request->is('admin', 'admin/*', $superPath, $superPath.'/*')
             || $request->cookie('luckyplay_age_verified') === '1'
         ) {
             return $next($request);

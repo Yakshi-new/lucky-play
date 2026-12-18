@@ -34,6 +34,9 @@ echo App\Modules\Games\Models\Game::query()->count();
 
 if [ "${GAMES_COUNT}" = "0" ]; then
     php artisan db:seed --force
+else
+    php artisan db:seed --class=AdminRbacSeeder --force
+    php artisan db:seed --class=SystemSettingSeeder --force
 fi
 
 php artisan config:cache

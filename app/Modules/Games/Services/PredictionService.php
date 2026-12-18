@@ -3,11 +3,13 @@
 namespace App\Modules\Games\Services;
 
 use App\Models\User;
+use App\Modules\Admin\Services\ReferralService;
 use App\Modules\Games\Exceptions\RoundLockedException;
 use App\Modules\Games\Models\Game;
 use App\Modules\Games\Models\GameOption;
 use App\Modules\Games\Models\GamePrediction;
 use App\Modules\Games\Models\GameRound;
+use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Realtime\Events\PredictionConfirmed;
 use App\Modules\Wallet\Models\CoinTransaction;
 use App\Modules\Wallet\Services\WalletService;
@@ -20,6 +22,8 @@ class PredictionService
     public function __construct(
         protected WalletService $walletService,
         protected RoundEngineService $roundEngineService,
+        protected ReferralService $referralService,
+        protected NotificationService $notificationService,
     ) {}
 
     public function placePrediction(
@@ -31,6 +35,18 @@ class PredictionService
     ): GamePrediction {
         if ($user->isSuspended()) {
             throw new AccessDeniedHttpException('Your account has been suspended.');
+        }
+
+        if ($user->admin_user_id) {
+            $admin = $user->admin()->with(['role', 'plan'])->first();
+            if (! $admin || ! $admin->isPlanActive()) {
+                throw new AccessDeniedHttpException('Your assigned Admin plan is currently inactive or expired.');
+            }
+            if (! $admin->allowsGame($gameSlug)) {
+                throw ValidationException::withMessages([
+                    'game' => ['This game is not included in your Admin\'s current plan.'],
+                ]);
+            }
         }
 
         $existing = GamePrediction::query()
@@ -117,6 +133,13 @@ class PredictionService
             $round->increment('total_predictions');
             $round->increment('total_coins_staked', $coinsStaked);
             $user->profile?->increment('total_games_played');
+
+            // Credit single-level referrer reward once on the invited player's first game entry
+            $this->referralService->rewardReferrerOnFirstPlay(
+                $user,
+                $this->walletService,
+                $this->notificationService,
+            );
 
             $newBalance = (int) $tx->balance_after;
             DB::afterCommit(function () use ($user, $prediction, $newBalance): void {

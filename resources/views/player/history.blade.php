@@ -3,13 +3,16 @@
 
 @section('content')
 <div class="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-    <h1 class="text-2xl font-extrabold text-lucky-text">Your Game & Coin History</h1>
+    <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-[#C8102E]">Account Ledger</span>
+        <h1 class="mt-1 text-2xl sm:text-3xl font-extrabold text-[#191316]">Your Game &amp; Coin History</h1>
+    </div>
 
-    <div class="lp-card overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-obsidian-border font-bold text-lucky-text">Game Predictions</div>
+    <div class="lp-royal-card overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#F0D9D5] font-extrabold text-[#191316] bg-white">Game Predictions</div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm text-left">
-                <thead class="bg-obsidian-900 text-lucky-muted uppercase text-xs">
+                <thead class="bg-[#F7F4EF] text-[#77717A] uppercase text-xs border-b border-[#F0D9D5]">
                     <tr>
                         <th class="px-4 py-3">Game / Round</th>
                         <th class="px-4 py-3">Your Pick</th>
@@ -19,20 +22,20 @@
                         <th class="px-4 py-3">Time (IST)</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-obsidian-border">
+                <tbody class="divide-y divide-[#F0D9D5]">
                     @forelse ($predictions as $p)
-                        <tr class="hover:bg-obsidian-900/60 transition">
-                            <td class="px-4 py-3 text-lucky-text font-medium">{{ $p->round?->game?->name }} #{{ $p->round?->round_number }}</td>
-                            <td class="px-4 py-3 text-lucky-secondary">{{ $p->option?->label }}</td>
-                            <td class="px-4 py-3 text-lucky-secondary">{{ number_format($p->coins_staked) }}</td>
-                            <td class="px-4 py-3 text-lucky-secondary">{{ $p->round?->result?->result_payload['label'] ?? 'Pending' }}</td>
-                            <td class="px-4 py-3 font-semibold {{ $p->status === 'won' ? 'text-lucky-green' : ($p->status === 'lost' ? 'text-lucky-red' : 'text-gold-400') }}">
+                        <tr class="hover:bg-[#F7F4EF]/65 transition">
+                            <td class="px-4 py-3 text-[#191316] font-semibold">{{ $p->round?->game?->name }} #{{ $p->round?->round_number }}</td>
+                            <td class="px-4 py-3 text-[#191316]">{{ $p->option?->label }}</td>
+                            <td class="px-4 py-3 text-[#77717A]">{{ number_format($p->coins_staked) }}</td>
+                            <td class="px-4 py-3 text-[#77717A]">{{ $p->round?->result?->result_payload['label'] ?? 'Pending' }}</td>
+                            <td class="px-4 py-3 font-bold {{ $p->status === 'won' ? 'text-[#168B48]' : ($p->status === 'lost' ? 'text-[#C8102E]' : 'text-[#9A6700]') }}">
                                 {{ ucfirst($p->status) }} @if($p->coins_won > 0) (+{{ number_format($p->coins_won) }}) @endif
                             </td>
-                            <td class="px-4 py-3 text-xs text-lucky-muted">{{ $p->created_at?->setTimezone('Asia/Kolkata')->format('d M, h:i A') }}</td>
+                            <td class="px-4 py-3 text-xs text-[#77717A]">{{ $p->created_at?->setTimezone('Asia/Kolkata')->format('d M, h:i A') }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-lucky-muted">No game predictions yet.</td></tr>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-[#77717A]">No game predictions yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -40,11 +43,11 @@
     </div>
     {{ $predictions->links() }}
 
-    <div class="lp-card overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-obsidian-border font-bold text-lucky-text">Coin Transaction Ledger</div>
+    <div class="lp-royal-card overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#F0D9D5] font-extrabold text-[#191316] bg-white">Coin Transaction Ledger</div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm text-left">
-                <thead class="bg-obsidian-900 text-lucky-muted uppercase text-xs">
+                <thead class="bg-[#F7F4EF] text-[#77717A] uppercase text-xs border-b border-[#F0D9D5]">
                     <tr>
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Description</th>
@@ -53,14 +56,14 @@
                         <th class="px-4 py-3">Time (IST)</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-obsidian-border">
+                <tbody class="divide-y divide-[#F0D9D5]">
                     @foreach ($transactions as $tx)
-                        <tr class="hover:bg-obsidian-900/60 transition">
-                            <td class="px-4 py-3 text-xs text-lucky-muted">{{ $tx->type }}</td>
-                            <td class="px-4 py-3 text-lucky-text">{{ $tx->description }}</td>
-                            <td class="px-4 py-3 font-bold {{ $tx->amount >= 0 ? 'text-lucky-green' : 'text-lucky-red' }}">{{ $tx->amount >= 0 ? '+' : '' }}{{ number_format($tx->amount) }}</td>
-                            <td class="px-4 py-3 text-gold-400 font-semibold">{{ number_format($tx->balance_after) }}</td>
-                            <td class="px-4 py-3 text-xs text-lucky-muted">{{ $tx->created_at?->setTimezone('Asia/Kolkata')->format('d M, h:i A') }}</td>
+                        <tr class="hover:bg-[#F7F4EF]/65 transition">
+                            <td class="px-4 py-3 text-xs text-[#77717A]">{{ $tx->type }}</td>
+                            <td class="px-4 py-3 text-[#191316]">{{ $tx->description }}</td>
+                            <td class="px-4 py-3 font-bold {{ $tx->amount >= 0 ? 'text-[#168B48]' : 'text-[#C8102E]' }}">{{ $tx->amount >= 0 ? '+' : '' }}{{ number_format($tx->amount) }}</td>
+                            <td class="px-4 py-3 text-[#8B0000] font-bold">{{ number_format($tx->balance_after) }}</td>
+                            <td class="px-4 py-3 text-xs text-[#77717A]">{{ $tx->created_at?->setTimezone('Asia/Kolkata')->format('d M, h:i A') }}</td>
                         </tr>
                     @endforeach
                 </tbody>

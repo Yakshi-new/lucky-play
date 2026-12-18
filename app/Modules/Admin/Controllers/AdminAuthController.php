@@ -28,13 +28,17 @@ class AdminAuthController extends Controller
         ]);
 
         if (! Auth::guard('admin')->attempt([
-            'email' => $credentials['email'],
+            'email' => strtolower(trim($credentials['email'])),
             'password' => $credentials['password'],
             'is_active' => true,
         ], $request->boolean('remember'))) {
             return back()->withErrors([
                 'email' => 'Invalid admin credentials or inactive account.',
             ])->onlyInput('email');
+        }
+
+        if (Auth::guard('super_admin')->check()) {
+            Auth::guard('super_admin')->logout();
         }
 
         $request->session()->regenerate();

@@ -20,10 +20,14 @@ Route::prefix('v1')->group(function (): void {
     Route::get('/results', [HistoryController::class, 'allResults']);
     Route::get('/leaderboard', [HistoryController::class, 'leaderboard']);
 
-    // Guest & Email OTP Authentication
+    // Phone + PIN, Email OTP & Referral Attribution
     Route::post('/auth/guest', [AuthController::class, 'guest'])->middleware('throttle:guest');
+    Route::post('/auth/phone/register', [AuthController::class, 'phoneRegister'])->middleware('throttle:guest');
+    Route::post('/auth/phone/login', [AuthController::class, 'phoneLogin'])->middleware('throttle:phone-login');
     Route::post('/auth/otp/send', [AuthController::class, 'sendOtp'])->middleware('throttle:otp');
     Route::post('/auth/otp/verify', [AuthController::class, 'verifyOtp'])->middleware('throttle:otp-verify');
+    Route::get('/referral/resolve', [AuthController::class, 'resolvePendingReferral']);
+    Route::get('/referral/{code}', [AuthController::class, 'referralInfo']);
 
     // Sanctum Broadcasting Channel Auth for Android & WebSocket clients
     Route::post('/broadcasting/auth', function (Request $request) {
@@ -36,6 +40,7 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('/me', [ProfileController::class, 'me']);
         Route::put('/me/profile', [ProfileController::class, 'update']);
+        Route::get('/referrals', [ProfileController::class, 'referrals']);
 
         Route::post('/games/{slug}/predict', [GameController::class, 'predict'])->middleware('throttle:predictions');
 

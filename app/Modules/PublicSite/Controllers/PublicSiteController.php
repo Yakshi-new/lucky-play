@@ -3,27 +3,71 @@
 namespace App\Modules\PublicSite\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Modules\Games\Models\GameRound;
+use App\Modules\Admin\Services\ReferralService;
+use App\Modules\Games\Models\Game;
+use App\Modules\Games\Models\GamePrediction;
 use App\Modules\Games\Services\GameCacheService;
 use App\Modules\Games\Services\RoundEngineService;
+use App\Modules\Wallet\Services\DailyRewardService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class PublicSiteController extends Controller
 {
-    public function home(GameCacheService $cacheService, RoundEngineService $roundEngineService): View
-    {
+    public function home(
+        GameCacheService $cacheService,
+        RoundEngineService $roundEngineService,
+        DailyRewardService $dailyRewardService,
+    ): View {
         $roundEngineService->tickExpiredRoundsIfNeeded();
         $games = $cacheService->getGamesCatalog();
-        $recentResults = GameRound::query()
-            ->with(['game', 'result'])
-            ->where('status', GameRound::STATUS_PUBLISHED)
-            ->latest('published_at')
-            ->limit(8)
-            ->get();
+        $featuredGames = $games
+            ->filter(fn (Game $game): bool => $game->slug !== 'coming_soon')
+            ->values();
 
-        return view('public.home', compact('games', 'recentResults'));
+        $recentResults = $cacheService->getRecentOfficialResults(8);
+
+        $player = null;
+        $dailyReward = null;
+        $recentPredictions = collect();
+        $playerStats = null;
+
+        if (Auth::guard('web')->check()) {
+            $player = Auth::guard('web')->user()->load(['wallet:id,user_id,balance', 'profile:id,user_id,full_name,total_games_played,total_wins']);
+            $dailyReward = $dailyRewardService->status($player);
+            $recentPredictions = GamePrediction::query()
+                ->select(['id', 'round_id', 'user_id', 'game_option_id', 'coins_staked', 'coins_won', 'status', 'created_at'])
+                ->with([
+                    'round:id,game_id,round_number',
+                    'round.game:id,slug,name',
+                    'round.result:id,round_id,result_payload',
+                    'option:id,label,color_hex',
+                ])
+                ->where('user_id', $player->id)
+                ->latest('id')
+                ->limit(6)
+                ->get();
+
+            $gamesPlayed = (int) ($player->profile?->total_games_played ?? 0);
+            $totalWins = (int) ($player->profile?->total_wins ?? 0);
+            $playerStats = [
+                'total_games_played' => $gamesPlayed,
+                'total_wins' => $totalWins,
+                'win_percentage' => $gamesPlayed > 0 ? round(($totalWins / $gamesPlayed) * 100, 1) : null,
+            ];
+        }
+
+        return view('public.home', compact(
+            'games',
+            'featuredGames',
+            'recentResults',
+            'player',
+            'dailyReward',
+            'recentPredictions',
+            'playerStats',
+        ));
     }
 
     public function about(): View
@@ -80,5 +124,21 @@ class PublicSiteController extends Controller
     public function terms(): View
     {
         return view('public.terms');
+    }
+
+    public function referralLanding(string $code, Request $request, ReferralService $referralService): View
+    {
+        $target = $referralService->findActiveLandingTarget($code);
+        abort_if(! $target, 404, 'Referral link is invalid or expired.');
+
+        session(['pending_referral_code' => $target['referral_code']]);
+
+        return view('public.referral', [
+            'admin' => $target['admin'],
+            'referrer' => $target['referrer'],
+            'referralType' => $target['type'],
+            'referralCode' => $target['referral_code'],
+            'displayName' => $target['display_name'],
+        ]);
     }
 }

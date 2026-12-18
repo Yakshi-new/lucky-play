@@ -31,7 +31,7 @@
                     <div class="text-lg font-bold text-emerald-400">{{ number_format($round->total_coins_staked) }}</div>
                 </div>
             </div>
-            @if (Auth::guard('admin')->user()?->hasPermission('rounds.cancel'))
+            @if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('rounds.cancel'))
                 <form method="POST" action="{{ route('admin.rounds.cancel', $round) }}" class="flex gap-2 mt-2">
                     @csrf
                     <input type="text" name="reason" placeholder="Cancel reason (refunds all entries)..." required class="flex-1 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">

@@ -12,13 +12,29 @@ return [
     'cash_withdrawals' => false,
     'redeemable_coins' => false,
     'peer_to_peer_transfers' => false,
+    'require_admin_referral' => (bool) env('LUCKYPLAY_REQUIRE_ADMIN_REFERRAL', true),
+    'default_referral_code' => env('LUCKYPLAY_DEFAULT_REFERRAL_CODE', 'LPCLUB01'),
+
+    'super_admin' => [
+        'path' => trim((string) env('LUCKYPLAY_SUPER_ADMIN_PATH', 'super-admin'), '/'),
+        'email' => env('LUCKYPLAY_SUPER_ADMIN_EMAIL', env('LUCKYPLAY_ADMIN_EMAIL')),
+        'login_url' => env('LUCKYPLAY_SUPER_ADMIN_LOGIN_URL'),
+    ],
+    'admin_login_url' => env('LUCKYPLAY_ADMIN_LOGIN_URL'),
 
     'wallet' => [
-        'initial_guest_coins' => (int) env('LUCKYPLAY_GUEST_COINS', 500),
-        'email_verification_bonus' => (int) env('LUCKYPLAY_VERIFIED_BONUS', 2000),
+        'initial_guest_coins' => (int) env('LUCKYPLAY_GUEST_COINS', 0),
+        'email_verification_bonus' => (int) env('LUCKYPLAY_VERIFIED_BONUS', 0),
+        'join_bonus_coins' => (int) env('LUCKYPLAY_JOIN_BONUS_COINS', 100),
         'daily_reward_coins' => (int) env('LUCKYPLAY_DAILY_REWARD', 100),
         'default_min_entry' => (int) env('LUCKYPLAY_MIN_ENTRY', 10),
         'default_max_entry' => (int) env('LUCKYPLAY_MAX_ENTRY', 5000),
+    ],
+
+    'player_referrals' => [
+        'enabled' => (bool) env('LUCKYPLAY_PLAYER_REFERRAL_ENABLED', true),
+        'bonus_coins' => (int) env('LUCKYPLAY_PLAYER_REFERRAL_BONUS_COINS', 50),
+        'daily_cap' => (int) env('LUCKYPLAY_PLAYER_REFERRAL_DAILY_CAP', 10),
     ],
 
     'otp' => [

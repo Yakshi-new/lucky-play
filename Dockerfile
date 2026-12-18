@@ -17,7 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         pdo_pgsql \
         sockets \
         zip \
-    && a2enmod rewrite headers \
+    && a2enmod rewrite headers deflate expires \
+    && printf "opcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=0\n" > /usr/local/etc/php/conf.d/opcache.ini \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

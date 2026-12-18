@@ -44,7 +44,7 @@
                 <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" name="is_paused" value="1" @checked($game->is_paused)> Pause Future Rounds</label>
                 <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" name="is_coming_soon" value="1" @checked($game->is_coming_soon)> Coming Soon</label>
             </div>
-            @if (Auth::guard('admin')->user()?->hasPermission('games.manage'))
+            @if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('games.manage'))
                 <button class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold">Save Changes</button>
             @endif
         </form>
@@ -62,7 +62,7 @@
                             <div class="text-xs text-slate-400">{{ $opt->multiplierDecimal() }}x • Weight: {{ $opt->weight }}</div>
                         </div>
                     </div>
-                    @if (Auth::guard('admin')->user()?->hasPermission('games.manage'))
+                    @if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('games.manage'))
                         <form method="POST" action="{{ route('admin.games.options.toggle', $opt) }}">
                             @csrf
                             <button class="px-2.5 py-1 rounded text-xs font-semibold {{ $opt->is_active ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700 text-slate-300' }}">
@@ -74,7 +74,7 @@
             @endforeach
         </div>
 
-        @if (Auth::guard('admin')->user()?->hasPermission('games.manage'))
+        @if (\App\Modules\Admin\Support\OperatorContext::current()?->hasPermission('games.manage'))
         <form method="POST" action="{{ route('admin.games.options.store', $game) }}" class="grid grid-cols-2 gap-3 text-sm pt-4 border-t border-slate-800">
             @csrf
             <input type="text" name="option_key" placeholder="Option Key (e.g. seg_bonus)" required class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white">

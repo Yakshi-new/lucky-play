@@ -9,8 +9,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class AdminRole extends Model
 {
     public const SUPER_ADMIN = 'super_admin';
+
+    public const TENANT_ADMIN = 'tenant_admin';
+
     public const GAME_MANAGER = 'game_manager';
+
     public const SUPPORT_MANAGER = 'support_manager';
+
     public const READ_ONLY_ADMIN = 'read_only_admin';
 
     protected $fillable = [

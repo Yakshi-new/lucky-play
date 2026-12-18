@@ -3,15 +3,22 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\Admin\Models\AdminPlan;
+use App\Modules\Admin\Models\AdminRole;
+use App\Modules\Admin\Models\AdminUser;
+use App\Modules\Auth\Services\PhoneAuthService;
 use App\Modules\Games\Contracts\ResultGeneratorInterface;
 use App\Modules\Games\Models\Game;
 use App\Modules\Games\Models\GameOption;
 use App\Modules\Games\Models\GameResult;
 use App\Modules\Games\Models\GameRound;
 use App\Modules\Games\Services\RoundEngineService;
+use App\Modules\Wallet\Models\CoinTransaction;
+use App\Modules\Wallet\Services\WalletService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -19,10 +26,46 @@ class GameRoundEngineTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected AdminUser $partnerAdmin;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->seed(DatabaseSeeder::class);
+
+        $role = AdminRole::query()->where('slug', AdminRole::TENANT_ADMIN)->firstOrFail();
+        $plan = AdminPlan::query()->where('slug', 'royal_franchise')->firstOrFail();
+        $this->partnerAdmin = AdminUser::query()->create([
+            'name' => 'Round Admin',
+            'email' => 'round-adm@luckyplay.test',
+            'password' => Hash::make('pass-12345'),
+            'admin_role_id' => $role->id,
+            'admin_plan_id' => $plan->id,
+            'plan_started_at' => now(),
+            'plan_expires_at' => now()->addDays(30),
+            'plan_status' => 'active',
+            'coin_pool_balance' => 100000,
+            'is_active' => true,
+        ]);
+    }
+
+    /**
+     * @return array{user: User, token: string}
+     */
+    private function createFundedPlayer(int $coins = 500): array
+    {
+        $auth = app(PhoneAuthService::class)->register(
+            fullName: 'Round Player',
+            rawPhone: (string) random_int(9000000000, 9999999999),
+            pin: '123456',
+            referralCode: $this->partnerAdmin->referral_code,
+        );
+        $currentBalance = (int) ($auth['user']->wallet()->first()?->balance ?? 0);
+        if ($coins > $currentBalance) {
+            app(WalletService::class)->credit($auth['user'], CoinTransaction::TYPE_ADMIN_ADJUSTMENT, $coins - $currentBalance, 'init-'.Str::uuid(), 'Test allocation');
+        }
+
+        return $auth;
     }
 
     public function test_all_four_games_work_and_fifth_is_coming_soon(): void
@@ -35,8 +78,7 @@ class GameRoundEngineTest extends TestCase
         $this->assertTrue($comingSoon['is_coming_soon']);
         $this->assertFalse($comingSoon['is_enabled']);
 
-        $guest = $this->postJson('/api/v1/auth/guest', ['device_id' => 'dev-'.Str::uuid()])->assertCreated();
-        $token = $guest->json('token');
+        $token = $this->createFundedPlayer(500)['token'];
 
         foreach (['color_prediction', 'lion_vs_elephant', 'lucky_wheel', 'lucky_number'] as $slug) {
             $roundRes = $this->withToken($token)->getJson("/api/v1/games/{$slug}/current-round")->assertOk();
@@ -53,8 +95,7 @@ class GameRoundEngineTest extends TestCase
 
     public function test_web_game_shows_game_art_and_recent_results_without_round_number(): void
     {
-        $guest = $this->postJson('/api/v1/auth/guest', ['device_id' => 'web-art-'.Str::uuid()])->assertCreated();
-        $user = User::query()->findOrFail($guest->json('user.id'));
+        $user = $this->createFundedPlayer(500)['user'];
         $game = Game::query()->where('slug', 'lucky_wheel')->firstOrFail();
         $roundEngine = app(RoundEngineService::class);
         $round = $roundEngine->ensureOpenRound($game);
@@ -67,7 +108,7 @@ class GameRoundEngineTest extends TestCase
             ->get('/play/lucky_wheel')
             ->assertOk()
             ->assertSee('images/games/lucky_wheel.png')
-            ->assertSee('Last result')
+            ->assertDontSee('Last result')
             ->assertSee('Recent Results')
             ->assertSee('data-round-id="'.$round->id.'"', false)
             ->assertDontSee('text-slate-500 mb-1', false);
@@ -77,14 +118,12 @@ class GameRoundEngineTest extends TestCase
 
     public function test_late_predictions_after_60s_lock_are_rejected(): void
     {
-        $guest = $this->postJson('/api/v1/auth/guest', ['device_id' => 'dev-'.Str::uuid()])->assertCreated();
-        $token = $guest->json('token');
+        $token = $this->createFundedPlayer(500)['token'];
 
         $game = Game::query()->where('slug', 'color_prediction')->firstOrFail();
         $option = $game->activeOptions()->firstOrFail();
-        $round = app(RoundEngineService::class)->ensureOpenRound($game);
+        app(RoundEngineService::class)->ensureOpenRound($game);
 
-        // Travel past 60 seconds
         $this->travel(61)->seconds();
 
         $this->withToken($token)->postJson('/api/v1/games/color_prediction/predict', [
@@ -96,14 +135,13 @@ class GameRoundEngineTest extends TestCase
 
     public function test_players_receive_same_official_result_and_winners_are_settled_once(): void
     {
-        $p1 = $this->postJson('/api/v1/auth/guest', ['device_id' => 'p1-'.Str::uuid()])->assertCreated();
-        $p2 = $this->postJson('/api/v1/auth/guest', ['device_id' => 'p2-'.Str::uuid()])->assertCreated();
+        $p1 = $this->createFundedPlayer(500);
+        $p2 = $this->createFundedPlayer(500);
 
         $game = Game::query()->where('slug', 'color_prediction')->firstOrFail();
         $red = GameOption::query()->where('game_id', $game->id)->where('option_key', 'red')->firstOrFail();
         $green = GameOption::query()->where('game_id', $game->id)->where('option_key', 'green')->firstOrFail();
 
-        // Bind deterministic test result generator selecting RED
         $this->app->bind(ResultGeneratorInterface::class, fn () => new class($red) implements ResultGeneratorInterface
         {
             public function __construct(private GameOption $opt) {}
@@ -129,14 +167,14 @@ class GameRoundEngineTest extends TestCase
         $round = $engine->ensureOpenRound($game);
 
         $this->app['auth']->forgetGuards();
-        $this->withToken($p1->json('token'))->postJson('/api/v1/games/color_prediction/predict', [
+        $this->withToken($p1['token'])->postJson('/api/v1/games/color_prediction/predict', [
             'option_id' => $red->id,
             'coins' => 100,
             'idempotency_key' => 'p1-red-key-001',
         ])->assertCreated();
 
         $this->app['auth']->forgetGuards();
-        $this->withToken($p2->json('token'))->postJson('/api/v1/games/color_prediction/predict', [
+        $this->withToken($p2['token'])->postJson('/api/v1/games/color_prediction/predict', [
             'option_id' => $green->id,
             'coins' => 100,
             'idempotency_key' => 'p2-green-key-001',
@@ -146,20 +184,16 @@ class GameRoundEngineTest extends TestCase
         $published = $engine->lockAndPublishRound($round);
         $this->assertEquals(GameRound::STATUS_PUBLISHED, $published->status);
 
-        // Calling settle again must NOT double credit winner
         $engine->settlePublishedRound($published);
 
         $this->app['auth']->forgetGuards();
-        $p1Me = $this->withToken($p1->json('token'))->getJson('/api/v1/me')->assertOk();
+        $p1Me = $this->withToken($p1['token'])->getJson('/api/v1/me')->assertOk();
         $this->app['auth']->forgetGuards();
-        $p2Me = $this->withToken($p2->json('token'))->getJson('/api/v1/me')->assertOk();
+        $p2Me = $this->withToken($p2['token'])->getJson('/api/v1/me')->assertOk();
 
-        // p1 started 500 - 100 + (100 * 2.0) = 600
         $this->assertEquals(600, $p1Me->json('user.wallet_balance'));
-        // p2 started 500 - 100 = 400
         $this->assertEquals(400, $p2Me->json('user.wallet_balance'));
 
-        // Published results cannot be mutated
         $result = GameResult::query()->where('round_id', $round->id)->firstOrFail();
         $this->expectException(\LogicException::class);
         $result->game_option_id = $green->id;
@@ -168,8 +202,7 @@ class GameRoundEngineTest extends TestCase
 
     public function test_cancelled_round_refunds_entries_and_cache_flush_recovers_from_db(): void
     {
-        $guest = $this->postJson('/api/v1/auth/guest', ['device_id' => 'cancel-'.Str::uuid()])->assertCreated();
-        $token = $guest->json('token');
+        $token = $this->createFundedPlayer(500)['token'];
 
         $game = Game::query()->where('slug', 'lucky_number')->firstOrFail();
         $opt = $game->activeOptions()->firstOrFail();
@@ -187,7 +220,6 @@ class GameRoundEngineTest extends TestCase
         $me = $this->withToken($token)->getJson('/api/v1/me')->assertOk();
         $this->assertEquals(500, $me->json('user.wallet_balance'));
 
-        // Redis / Cache flush recovery from MySQL
         Cache::flush();
         $gamesRes = $this->getJson('/api/v1/games')->assertOk()->assertJsonCount(5, 'games');
         $this->assertIsInt($gamesRes->json('games.0.current_round.remaining_seconds'));
@@ -204,9 +236,9 @@ class GameRoundEngineTest extends TestCase
         $configRes = $this->getJson('/api/v1/app/config')->assertOk();
         $configRes->assertJsonPath('reverb.enabled', false);
 
-        $guest = $this->postJson('/api/v1/auth/guest', ['device_id' => 'single-srv-'.Str::uuid()])->assertCreated();
-        $token = $guest->json('token');
-        $user = User::query()->findOrFail($guest->json('user.id'));
+        $auth = $this->createFundedPlayer(500);
+        $token = $auth['token'];
+        $user = $auth['user'];
 
         $game = Game::query()->where('slug', 'color_prediction')->firstOrFail();
         $red = GameOption::query()->where('game_id', $game->id)->where('option_key', 'red')->firstOrFail();
@@ -240,15 +272,12 @@ class GameRoundEngineTest extends TestCase
             'idempotency_key' => 'single-srv-pred-1',
         ])->assertCreated()->assertJsonPath('wallet_balance', 400);
 
-        // Travel past 60 seconds without running luckyplay:rounds-daemon
         $this->travel(61)->seconds();
 
-        // Calling /api/v1/me automatically settles the expired round and credits the winner
         $meRes = $this->withToken($token)->getJson('/api/v1/me')->assertOk();
         $this->assertEquals(600, $meRes->json('user.wallet_balance'));
         $this->assertEquals(GameRound::STATUS_PUBLISHED, $round->fresh()->status);
 
-        // Calling /play/{slug}/state returns updated balance and a fresh open round
         $this->flushHeaders();
         $this->app['auth']->forgetGuards();
         $stateRes = $this->actingAs($user, 'web')

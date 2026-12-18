@@ -4,6 +4,7 @@ namespace App\Modules\Auth\Services;
 
 use App\Models\User;
 use App\Modules\Admin\Models\SystemSetting;
+use App\Modules\Admin\Services\ReferralService;
 use App\Modules\Auth\Mail\OtpVerificationMail;
 use App\Modules\Auth\Models\EmailOtp;
 use App\Modules\Auth\Models\UserProfile;
@@ -11,6 +12,7 @@ use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Wallet\Models\CoinTransaction;
 use App\Modules\Wallet\Models\CoinWallet;
 use App\Modules\Wallet\Services\WalletService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -21,8 +23,9 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 class OtpService
 {
     public function __construct(
-        protected WalletService $walletService,
         protected NotificationService $notificationService,
+        protected ReferralService $referralService,
+        protected WalletService $walletService,
     ) {}
 
     public function hashOtp(string $code): string
@@ -34,13 +37,20 @@ class OtpService
         string $email,
         ?string $fullName = null,
         ?User $currentUser = null,
-        string $purpose = 'register_verify',
+        string $purpose = 'login',
         ?string $ipAddress = null,
+        ?string $referralCode = null,
     ): EmailOtp {
         $normalizedEmail = strtolower(trim($email));
         $resendWait = (int) config('luckyplay.otp.resend_wait_seconds', 60);
         $expiryMinutes = (int) config('luckyplay.otp.expiry_minutes', 5);
         $maxAttempts = (int) config('luckyplay.otp.max_attempts', 5);
+
+        $existingUser = User::query()->where('email', $normalizedEmail)->first();
+
+        if (! $existingUser && config('luckyplay.require_admin_referral', true)) {
+            $this->referralService->resolveValidAdminOrFail($referralCode);
+        }
 
         $latest = EmailOtp::query()
             ->where('email', $normalizedEmail)
@@ -90,8 +100,8 @@ class OtpService
             ]);
         });
 
-        $recipientName = $fullName ? trim($fullName) : ($currentUser?->name ?? 'LuckyPlay Player');
-        Mail::to($normalizedEmail)->queue(new OtpVerificationMail($code, $recipientName, $expiryMinutes));
+        $recipientName = $fullName ? trim($fullName) : ($existingUser?->name ?? $currentUser?->name ?? 'LuckyPlay Player');
+        Mail::to($normalizedEmail)->queue(new OtpVerificationMail($code, $recipientName, $expiryMinutes, $purpose));
 
         return $otp;
     }
@@ -100,117 +110,94 @@ class OtpService
         string $email,
         string $otpCode,
         ?User $currentUser = null,
-        string $purpose = 'register_verify',
+        string $purpose = 'login',
         string $tokenName = 'auth-token',
+        ?string $referralCode = null,
+        ?Request $request = null,
     ): array {
         $normalizedEmail = strtolower(trim($email));
-
-        $otp = EmailOtp::query()
-            ->where('email', $normalizedEmail)
-            ->where('purpose', $purpose)
-            ->whereNull('consumed_at')
-            ->latest('id')
-            ->first();
-
-        if (! $otp) {
-            throw ValidationException::withMessages([
-                'otp' => ['No active OTP found for this email. Please request a new code.'],
-            ]);
-        }
-
-        if ($otp->isExpired()) {
-            throw ValidationException::withMessages([
-                'otp' => ['This OTP has expired. Please request a new code.'],
-            ]);
-        }
-
-        if ($otp->hasExhaustedAttempts()) {
-            throw ValidationException::withMessages([
-                'otp' => ['Maximum OTP verification attempts exceeded. Please request a new code.'],
-            ]);
-        }
-
         $expectedHash = $this->hashOtp($otpCode);
-        if (! hash_equals($otp->otp_hash, $expectedHash)) {
-            $otp->increment('attempts');
-            $remaining = max(0, $otp->max_attempts - $otp->attempts);
 
-            throw ValidationException::withMessages([
-                'otp' => ["Invalid OTP code. {$remaining} attempts remaining."],
-            ]);
+        $existingRegistered = User::query()->with('admin')->where('email', $normalizedEmail)->first();
+        $assignedTarget = null;
+        if (! $existingRegistered && config('luckyplay.require_admin_referral', true)) {
+            $assignedTarget = $this->referralService->resolveTargetByCode($referralCode);
+        } elseif (! $existingRegistered && $referralCode) {
+            $assignedTarget = $this->referralService->resolveTargetByCode($referralCode);
         }
 
-        $verifiedBonus = (int) SystemSetting::getValue(
-            'registration_bonus_coins',
-            config('luckyplay.wallet.email_verification_bonus', 2000)
-        );
+        $assignedAdmin = $assignedTarget['admin'] ?? null;
+        $assignedReferrer = $assignedTarget['referrer'] ?? null;
+        $assignedCodeUsed = $assignedTarget['code_used'] ?? null;
+        $joinBonus = max(0, (int) SystemSetting::getValue('join_bonus_coins', config('luckyplay.wallet.join_bonus_coins', 100)));
 
-        return DB::transaction(function () use ($otp, $normalizedEmail, $currentUser, $verifiedBonus, $tokenName): array {
-            $lockedOtp = EmailOtp::query()->where('id', $otp->id)->lockForUpdate()->firstOrFail();
-            if ($lockedOtp->consumed_at !== null) {
-                throw ValidationException::withMessages([
-                    'otp' => ['This OTP has already been used.'],
-                ]);
+        // Atomic locked verification & attempt counter inside committed DB transaction
+        $outcome = DB::transaction(function () use ($normalizedEmail, $purpose, $expectedHash, $assignedAdmin, $assignedReferrer, $assignedCodeUsed, $joinBonus, $tokenName): array {
+            $otp = EmailOtp::query()
+                ->where('email', $normalizedEmail)
+                ->where('purpose', $purpose)
+                ->whereNull('consumed_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $otp) {
+                return ['error' => 'No active OTP found for this email. Please request a new code.'];
             }
-            $lockedOtp->forceFill(['consumed_at' => now()])->save();
 
-            $existingRegistered = User::query()
+            if ($otp->isExpired()) {
+                return ['error' => 'This OTP has expired. Please request a new code.'];
+            }
+
+            if ($otp->hasExhaustedAttempts()) {
+                return ['error' => 'Maximum OTP verification attempts exceeded. Please request a new code.'];
+            }
+
+            if (! hash_equals($otp->otp_hash, $expectedHash)) {
+                $otp->increment('attempts');
+                $remaining = max(0, $otp->max_attempts - $otp->attempts);
+
+                return ['error' => "Invalid OTP code. {$remaining} attempts remaining."];
+            }
+
+            $otp->forceFill(['consumed_at' => now()])->save();
+
+            $existingUser = User::query()
+                ->with('admin')
                 ->where('email', $normalizedEmail)
                 ->lockForUpdate()
                 ->first();
 
-            $convertedGuest = false;
-            $user = null;
+            $awardedBonus = 0;
 
-            if ($existingRegistered) {
-                if ($existingRegistered->isSuspended()) {
+            if ($existingUser) {
+                if ($existingUser->isSuspended()) {
                     throw new AccessDeniedHttpException('Account is suspended.');
                 }
-                $user = $existingRegistered;
-                if ($user->email_verified_at === null) {
-                    $user->forceFill([
+                if ($existingUser->admin_user_id && (! $existingUser->admin || ! $existingUser->admin->is_active)) {
+                    throw new AccessDeniedHttpException('Your assigned Admin account is currently suspended.');
+                }
+
+                if ($existingUser->email_verified_at === null || $existingUser->account_type !== 'registered') {
+                    $existingUser->forceFill([
                         'email_verified_at' => now(),
                         'account_type' => 'registered',
                     ])->save();
                 }
-            } elseif ($currentUser && $currentUser->isGuest()) {
-                $user = User::query()->where('id', $currentUser->id)->lockForUpdate()->firstOrFail();
-                if ($user->isSuspended()) {
-                    throw new AccessDeniedHttpException('Account is suspended.');
-                }
 
-                $displayName = $lockedOtp->full_name ?: $user->name;
-                $user->forceFill([
-                    'name' => $displayName,
-                    'email' => $normalizedEmail,
-                    'email_verified_at' => now(),
-                    'account_type' => 'registered',
-                    'guest_converted_at' => now(),
-                ])->save();
-
-                if ($user->profile) {
-                    $user->profile->forceFill(['full_name' => $displayName])->save();
-                } else {
-                    UserProfile::query()->create([
-                        'user_id' => $user->id,
-                        'full_name' => $displayName,
-                        'timezone' => config('luckyplay.display_timezone', 'Asia/Kolkata'),
-                    ]);
-                }
-
-                if ($user->guestAccount) {
-                    $user->guestAccount->forceFill(['converted_at' => now()])->save();
-                }
-
-                $convertedGuest = true;
+                $user = $existingUser;
             } else {
-                $displayName = $lockedOtp->full_name ?: explode('@', $normalizedEmail)[0];
+                $displayName = $otp->full_name ?: explode('@', $normalizedEmail)[0];
                 $user = User::query()->create([
                     'uuid' => (string) Str::uuid(),
                     'name' => $displayName,
                     'email' => $normalizedEmail,
                     'email_verified_at' => now(),
                     'account_type' => 'registered',
+                    'auth_method' => 'email',
+                    'admin_user_id' => $assignedAdmin?->id,
+                    'referral_code_used' => $assignedCodeUsed,
+                    'referred_by_user_id' => $assignedReferrer?->id,
                     'status' => 'active',
                 ]);
 
@@ -227,39 +214,58 @@ class OtpService
                     'lifetime_debited' => 0,
                     'version' => 1,
                 ]);
-            }
 
-            $bonusAwarded = 0;
-            if (! $user->verification_bonus_claimed && $verifiedBonus > 0) {
-                $user->forceFill(['verification_bonus_claimed' => true])->save();
-                $this->walletService->credit(
-                    user: $user,
-                    type: CoinTransaction::TYPE_REGISTRATION_BONUS,
-                    amount: $verifiedBonus,
-                    idempotencyKey: "reg_bonus:{$user->id}",
-                    referenceType: User::class,
-                    referenceId: $user->id,
-                    description: 'Email Verification Bonus Lucky Coins',
-                );
-                $bonusAwarded = $verifiedBonus;
+                if ($joinBonus > 0) {
+                    $this->walletService->credit(
+                        user: $user,
+                        type: CoinTransaction::TYPE_REGISTRATION_BONUS,
+                        amount: $joinBonus,
+                        idempotencyKey: 'join_bonus:'.$user->id,
+                        description: 'Welcome Join Bonus (+'.$joinBonus.' Lucky Coins)',
+                        metadata: ['source' => 'email_otp_register', 'referral_code_used' => $assignedCodeUsed],
+                    );
+                    $awardedBonus = $joinBonus;
+                }
 
-                $this->notificationService->send(
-                    user: $user,
-                    type: 'registration_bonus',
-                    title: 'Email Verified! +2,000 Lucky Coins',
-                    message: "Your account is verified and {$verifiedBonus} bonus Lucky Coins have been added to your wallet.",
-                    data: ['coins' => $verifiedBonus, 'converted_guest' => $convertedGuest],
-                );
+                if ($assignedAdmin) {
+                    $this->notificationService->send(
+                        user: $user,
+                        type: 'account_welcome',
+                        title: 'Welcome to '.($assignedAdmin->brand_name ?: $assignedAdmin->name).'!',
+                        message: $awardedBonus > 0
+                            ? "Your email account is ready under {$assignedCodeUsed}. You received +{$awardedBonus} Welcome Lucky Coins!"
+                            : "Your email account is registered under {$assignedCodeUsed}.",
+                        data: ['admin_id' => $assignedAdmin->id, 'referral_code' => $assignedCodeUsed, 'join_bonus' => $awardedBonus],
+                    );
+                }
             }
 
             $token = $user->createToken($tokenName)->plainTextToken;
 
             return [
-                'user' => $user->fresh(['profile', 'wallet', 'guestAccount']),
+                'error' => null,
+                'user' => $user->fresh(['profile', 'wallet', 'admin.plan', 'referredBy']),
                 'token' => $token,
-                'bonus_awarded' => $bonusAwarded,
-                'converted_guest' => $convertedGuest,
+                'bonus_awarded' => $awardedBonus,
+                'converted_guest' => false,
             ];
         });
+
+        if (! empty($outcome['error'])) {
+            throw ValidationException::withMessages([
+                'otp' => [$outcome['error']],
+            ]);
+        }
+
+        if ($request && $assignedAdmin) {
+            $this->referralService->markClaimed($assignedAdmin, $outcome['user'], $request);
+        }
+
+        return [
+            'user' => $outcome['user'],
+            'token' => $outcome['token'],
+            'bonus_awarded' => (int) ($outcome['bonus_awarded'] ?? 0),
+            'converted_guest' => false,
+        ];
     }
 }

@@ -4,15 +4,17 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Admin\Models\SystemSetting;
+use App\Modules\Admin\Services\ReferralService;
 use App\Modules\Games\Services\GameCacheService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class AppConfigController extends Controller
 {
-    public function __invoke(Request $request, GameCacheService $gameCacheService): JsonResponse
+    public function __invoke(Request $request, GameCacheService $gameCacheService, ReferralService $referralService): JsonResponse
     {
         $games = $gameCacheService->getGamesCatalog();
+        $houseAdmin = $referralService->resolveDefaultHouseAdmin();
         $reverbEnabled = config('broadcasting.default') === 'reverb';
         $configuredHost = (string) config('broadcasting.connections.reverb.options.host');
         $reverbHost = in_array($configuredHost, ['', 'localhost', '127.0.0.1', '0.0.0.0'], true)
@@ -29,11 +31,17 @@ class AppConfigController extends Controller
                 'real_money_gambling' => false,
                 'coin_name' => config('luckyplay.coin_name', 'Lucky Coins'),
                 'support_email' => SystemSetting::getValue('support_email', 'support@luckyplay.local'),
+                'require_admin_referral' => (bool) config('luckyplay.require_admin_referral', true),
+                'default_referral_code' => $houseAdmin?->referral_code,
+                'auth_methods' => ['phone', 'email_otp'],
             ],
             'bonuses' => [
-                'guest_initial_coins' => (int) SystemSetting::getValue('guest_initial_coins', 500),
-                'registration_bonus_coins' => (int) SystemSetting::getValue('registration_bonus_coins', 2000),
+                'guest_initial_coins' => 0,
+                'registration_bonus_coins' => 0,
+                'join_bonus_coins' => (int) SystemSetting::getValue('join_bonus_coins', config('luckyplay.wallet.join_bonus_coins', 100)),
                 'daily_reward_coins' => (int) SystemSetting::getValue('daily_reward_coins', 100),
+                'player_referral_enabled' => $referralService->playerReferralsEnabled(),
+                'player_referral_bonus_coins' => (int) SystemSetting::getValue('player_referral_bonus_coins', config('luckyplay.player_referrals.bonus_coins', 50)),
             ],
             'reverb' => [
                 'enabled' => $reverbEnabled,

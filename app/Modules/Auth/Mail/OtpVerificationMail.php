@@ -17,12 +17,15 @@ class OtpVerificationMail extends Mailable implements ShouldQueue
         public string $otpCode,
         public string $recipientName,
         public int $expiryMinutes = 5,
+        public string $purpose = 'login',
     ) {}
 
     public function envelope(): Envelope
     {
+        $action = $this->purpose === 'login' ? 'Sign-In Code' : 'Account Code';
+
         return new Envelope(
-            subject: "Your LuckyPlay Verification Code: {$this->otpCode}",
+            subject: "LuckyPlay {$action}: {$this->otpCode}",
         );
     }
 

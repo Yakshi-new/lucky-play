@@ -4,11 +4,11 @@ namespace App\Modules\Admin\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Admin\Services\AdminAuditService;
+use App\Modules\Admin\Support\OperatorContext;
 use App\Modules\Games\Models\GameRound;
 use App\Modules\Games\Services\RoundEngineService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class AdminRoundController extends Controller
@@ -51,7 +51,7 @@ class AdminRoundController extends Controller
         $cancelled = $engine->cancelRound($round, $validated['reason']);
 
         $audit->log(
-            Auth::guard('admin')->user(),
+            OperatorContext::current(),
             'round.cancel',
             GameRound::class,
             $round->id,

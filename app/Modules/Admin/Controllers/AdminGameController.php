@@ -4,12 +4,12 @@ namespace App\Modules\Admin\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Admin\Services\AdminAuditService;
+use App\Modules\Admin\Support\OperatorContext;
 use App\Modules\Games\Models\Game;
 use App\Modules\Games\Models\GameOption;
 use App\Modules\Games\Services\GameCacheService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -39,9 +39,9 @@ class AdminGameController extends Controller
         $slug = $validated['slug'] ?: Str::slug($validated['name'], '_');
         $logoPath = '/images/games/coming_soon.png';
         if ($request->hasFile('logo')) {
-            $filename = $slug . '_' . time() . '.' . $request->file('logo')->extension();
+            $filename = $slug.'_'.time().'.'.$request->file('logo')->extension();
             $request->file('logo')->move(public_path('images/games'), $filename);
-            $logoPath = '/images/games/' . $filename;
+            $logoPath = '/images/games/'.$filename;
         }
 
         $game = Game::query()->create([
@@ -59,7 +59,7 @@ class AdminGameController extends Controller
         ]);
 
         $cache->invalidateGamesCatalog();
-        $audit->log(Auth::guard('admin')->user(), 'game.create', Game::class, $game->id, null, $game->toArray(), $request);
+        $audit->log(OperatorContext::current(), 'game.create', Game::class, $game->id, null, $game->toArray(), $request);
 
         return back()->with('success', "Game '{$game->name}' created.");
     }
@@ -89,9 +89,9 @@ class AdminGameController extends Controller
         $logoPath = $game->logo_path;
 
         if ($request->hasFile('logo')) {
-            $filename = $game->slug . '_' . time() . '.' . $request->file('logo')->extension();
+            $filename = $game->slug.'_'.time().'.'.$request->file('logo')->extension();
             $request->file('logo')->move(public_path('images/games'), $filename);
-            $logoPath = '/images/games/' . $filename;
+            $logoPath = '/images/games/'.$filename;
         }
 
         $game->forceFill([
@@ -108,7 +108,7 @@ class AdminGameController extends Controller
 
         $cache->invalidateGamesCatalog();
         $cache->invalidateActiveRound($game->slug);
-        $audit->log(Auth::guard('admin')->user(), 'game.update', Game::class, $game->id, $before, $game->fresh()->toArray(), $request);
+        $audit->log(OperatorContext::current(), 'game.update', Game::class, $game->id, $before, $game->fresh()->toArray(), $request);
 
         return back()->with('success', "Game '{$game->name}' updated.");
     }
@@ -137,7 +137,7 @@ class AdminGameController extends Controller
         );
 
         $cache->invalidateGamesCatalog();
-        $audit->log(Auth::guard('admin')->user(), 'game.option.save', GameOption::class, $option->id, null, $option->toArray(), $request);
+        $audit->log(OperatorContext::current(), 'game.option.save', GameOption::class, $option->id, null, $option->toArray(), $request);
 
         return back()->with('success', "Option '{$option->label}' saved.");
     }
@@ -148,7 +148,7 @@ class AdminGameController extends Controller
         $option->forceFill(['is_active' => ! $option->is_active])->save();
         $cache->invalidateGamesCatalog();
 
-        $audit->log(Auth::guard('admin')->user(), 'game.option.toggle', GameOption::class, $option->id, $before, ['is_active' => $option->is_active], $request);
+        $audit->log(OperatorContext::current(), 'game.option.toggle', GameOption::class, $option->id, $before, ['is_active' => $option->is_active], $request);
 
         return back()->with('success', "Option '{$option->label}' updated.");
     }

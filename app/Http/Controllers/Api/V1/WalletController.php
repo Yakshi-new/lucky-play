@@ -16,9 +16,11 @@ class WalletController extends Controller
         $roundEngineService->tickExpiredRoundsIfNeeded();
         $user = $request->user()->load('wallet');
         $typeFilter = $request->query('type');
+        $creditsOnly = $request->boolean('credits_only');
 
         $transactions = CoinTransaction::query()
             ->where('user_id', $user->id)
+            ->when($creditsOnly, fn ($q) => $q->where('amount', '>', 0))
             ->when($typeFilter, fn ($q) => $q->where('type', $typeFilter))
             ->latest('id')
             ->paginate(20);
@@ -35,6 +37,25 @@ class WalletController extends Controller
             'created_at_ist' => $tx->created_at?->setTimezone('Asia/Kolkata')->format('d M Y, h:i A'),
         ]);
 
+        $totalCredited = (int) CoinTransaction::query()
+            ->where('user_id', $user->id)
+            ->where('amount', '>', 0)
+            ->sum('amount');
+
+        $winningAmount = (int) CoinTransaction::query()
+            ->where('user_id', $user->id)
+            ->where('type', CoinTransaction::TYPE_GAME_REWARD)
+            ->where('amount', '>', 0)
+            ->sum('amount');
+
+        $referralAmount = (int) CoinTransaction::query()
+            ->where('user_id', $user->id)
+            ->where('idempotency_key', 'like', 'player_ref_reward:%')
+            ->where('amount', '>', 0)
+            ->sum('amount');
+
+        $bonusAmount = max(0, $totalCredited - $winningAmount - $referralAmount);
+
         return response()->json([
             'wallet' => [
                 'balance' => (int) ($user->wallet?->balance ?? 0),
@@ -42,6 +63,12 @@ class WalletController extends Controller
                 'lifetime_debited' => (int) ($user->wallet?->lifetime_debited ?? 0),
                 'coin_name' => config('luckyplay.coin_name', 'Lucky Coins'),
                 'redeemable' => false,
+            ],
+            'credit_report' => [
+                'total_amount' => $totalCredited,
+                'winning_amount' => $winningAmount,
+                'referral_amount' => $referralAmount,
+                'bonus_amount' => $bonusAmount,
             ],
             'daily_reward' => $dailyRewardService->status($user),
             'transactions' => $transactions,

@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Admin\Models\AdminUser;
+use App\Modules\Admin\Models\SuperAdmin;
 
 return [
 
@@ -47,6 +49,11 @@ return [
             'driver' => 'session',
             'provider' => 'admins',
         ],
+
+        'super_admin' => [
+            'driver' => 'session',
+            'provider' => 'super_admins',
+        ],
     ],
 
     /*
@@ -69,12 +76,17 @@ return [
     'providers' => [
         'users' => [
             'driver' => 'eloquent',
-            'model' => env('AUTH_MODEL', App\Models\User::class),
+            'model' => env('AUTH_MODEL', User::class),
         ],
 
         'admins' => [
             'driver' => 'eloquent',
-            'model' => App\Modules\Admin\Models\AdminUser::class,
+            'model' => AdminUser::class,
+        ],
+
+        'super_admins' => [
+            'driver' => 'eloquent',
+            'model' => SuperAdmin::class,
         ],
     ],
 
