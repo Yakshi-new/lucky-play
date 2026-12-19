@@ -70,7 +70,6 @@ class RoundEngineService
         }
 
         $active = GameRound::query()
-            ->with('result.winningOption')
             ->where('game_id', $game->id)
             ->whereIn('status', [
                 GameRound::STATUS_OPEN,
@@ -80,7 +79,11 @@ class RoundEngineService
             ->latest('round_number')
             ->first();
 
-        if ($active && ($active->status !== GameRound::STATUS_OPEN || now()->gte($active->locks_at))) {
+        if ($active && $active->status === GameRound::STATUS_OPEN && now()->lt($active->locks_at)) {
+            return $active;
+        }
+
+        if ($active) {
             $this->lockAndPublishRound($active);
         }
 
@@ -147,6 +150,20 @@ class RoundEngineService
     {
         if (! $game->isPlayable()) {
             return null;
+        }
+
+        $existingActive = GameRound::query()
+            ->where('game_id', $game->id)
+            ->whereIn('status', [
+                GameRound::STATUS_OPEN,
+                GameRound::STATUS_LOCKED,
+                GameRound::STATUS_RESULT_GENERATED,
+            ])
+            ->latest('round_number')
+            ->first();
+
+        if ($existingActive) {
+            return $existingActive;
         }
 
         $lock = Cache::lock("luckyplay:game:ensure:{$game->id}", 5);

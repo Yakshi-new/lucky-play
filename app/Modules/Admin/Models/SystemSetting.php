@@ -27,6 +27,10 @@ class SystemSetting extends Model
 
     public static function flushCache(): void
     {
+        if (app()->bound(self::CACHE_KEY)) {
+            app()->forgetInstance(self::CACHE_KEY);
+        }
+
         try {
             Cache::forget(self::CACHE_KEY);
         } catch (Throwable) {
@@ -56,6 +60,10 @@ class SystemSetting extends Model
      */
     protected static function allCached(): array
     {
+        if (app()->bound(self::CACHE_KEY)) {
+            return app()->make(self::CACHE_KEY);
+        }
+
         $fetch = static function (): array {
             return static::query()
                 ->select(['key', 'value', 'value_type'])
@@ -72,10 +80,13 @@ class SystemSetting extends Model
         try {
             $ttl = (int) config('luckyplay.cache.settings_ttl_seconds', 300);
             $cached = Cache::remember(self::CACHE_KEY, $ttl, $fetch);
-
-            return is_array($cached) ? $cached : $fetch();
+            $resolved = is_array($cached) ? $cached : $fetch();
         } catch (Throwable) {
-            return $fetch();
+            $resolved = $fetch();
         }
+
+        app()->instance(self::CACHE_KEY, $resolved);
+
+        return $resolved;
     }
 }

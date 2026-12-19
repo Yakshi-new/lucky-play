@@ -73,8 +73,10 @@ class GameController extends Controller
         Request $request,
         string $slug,
         RoundEngineService $roundEngineService,
+        GameCacheService $cacheService,
     ): JsonResponse {
-        $game = Game::query()->with('activeOptions')->where('slug', $slug)->firstOrFail();
+        $game = $cacheService->getGamesCatalog()->firstWhere('slug', $slug)
+            ?? Game::query()->with('activeOptions')->where('slug', $slug)->firstOrFail();
 
         $user = $this->resolveOptionalUser($request);
         if ($user && $user->admin_user_id) {
@@ -213,7 +215,10 @@ class GameController extends Controller
                 idempotencyKey: $idempotencyKey,
             );
 
-            $wallet = $request->user()->wallet()->first();
+            $walletBalance = $prediction->getAttribute('latest_wallet_balance');
+            if ($walletBalance === null) {
+                $walletBalance = (int) ($request->user()->wallet()->value('balance') ?? 0);
+            }
 
             return response()->json([
                 'message' => 'Prediction confirmed!',
@@ -227,7 +232,7 @@ class GameController extends Controller
                     'potential_reward' => $prediction->potential_reward,
                     'status' => $prediction->status,
                 ],
-                'wallet_balance' => (int) ($wallet?->balance ?? 0),
+                'wallet_balance' => (int) $walletBalance,
             ], 201);
         } catch (InsufficientBalanceException $e) {
             return response()->json([

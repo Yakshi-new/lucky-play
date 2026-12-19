@@ -4,6 +4,7 @@ namespace App\Modules\Games\Services;
 
 use App\Models\User;
 use App\Modules\Admin\Services\ReferralService;
+use App\Modules\Auth\Models\UserProfile;
 use App\Modules\Games\Exceptions\RoundLockedException;
 use App\Modules\Games\Models\Game;
 use App\Modules\Games\Models\GameOption;
@@ -24,6 +25,7 @@ class PredictionService
         protected RoundEngineService $roundEngineService,
         protected ReferralService $referralService,
         protected NotificationService $notificationService,
+        protected GameCacheService $gameCacheService,
     ) {}
 
     public function placePrediction(
@@ -38,7 +40,9 @@ class PredictionService
         }
 
         if ($user->admin_user_id) {
-            $admin = $user->admin()->with(['role', 'plan'])->first();
+            $admin = $user->relationLoaded('admin')
+                ? $user->admin
+                : $user->admin()->with(['role', 'plan'])->first();
             if (! $admin || ! $admin->isPlanActive()) {
                 throw new AccessDeniedHttpException('Your assigned Admin plan is currently inactive or expired.');
             }
@@ -58,7 +62,8 @@ class PredictionService
             return $existing;
         }
 
-        $game = Game::query()->where('slug', $gameSlug)->firstOrFail();
+        $game = $this->gameCacheService->getGamesCatalog()->firstWhere('slug', $gameSlug)
+            ?? Game::query()->with('activeOptions')->where('slug', $gameSlug)->firstOrFail();
 
         if (! $game->isPlayable()) {
             throw ValidationException::withMessages([
@@ -72,11 +77,12 @@ class PredictionService
             ]);
         }
 
-        $option = GameOption::query()
-            ->where('id', $optionId)
-            ->where('game_id', $game->id)
-            ->where('is_active', true)
-            ->first();
+        $option = $game->activeOptions->firstWhere('id', $optionId)
+            ?? GameOption::query()
+                ->where('id', $optionId)
+                ->where('game_id', $game->id)
+                ->where('is_active', true)
+                ->first();
 
         if (! $option) {
             throw ValidationException::withMessages([
@@ -84,27 +90,20 @@ class PredictionService
             ]);
         }
 
-        // Ensure an open round exists before entering transaction if game just started
-        $this->roundEngineService->ensureOpenRound($game);
+        // Fast-path unlocked lookup when a round already exists; rejects expired rounds cleanly with ROUND_LOCKED
+        $round = $this->roundEngineService->ensureOpenRound($game);
+        if (! $round || $round->status !== GameRound::STATUS_OPEN || now()->gte($round->locks_at)) {
+            throw new RoundLockedException('Round has locked. Wait for the next 60-second round.');
+        }
 
-        return DB::transaction(function () use ($user, $game, $option, $coinsStaked, $idempotencyKey): GamePrediction {
+        return DB::transaction(function () use ($user, $game, $option, $round, $coinsStaked, $idempotencyKey): GamePrediction {
             $duplicate = GamePrediction::query()
+                ->with(['option', 'round'])
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
             if ($duplicate) {
-                return $duplicate->load(['option', 'round']);
-            }
-
-            $round = GameRound::query()
-                ->where('game_id', $game->id)
-                ->where('status', GameRound::STATUS_OPEN)
-                ->latest('round_number')
-                ->lockForUpdate()
-                ->first();
-
-            if (! $round || now()->gte($round->locks_at)) {
-                throw new RoundLockedException('Round has locked. Wait for the next 60-second round.');
+                return $duplicate;
             }
 
             $tx = $this->walletService->debit(
@@ -130,9 +129,7 @@ class PredictionService
                 'idempotency_key' => $idempotencyKey,
             ]);
 
-            $round->increment('total_predictions');
-            $round->increment('total_coins_staked', $coinsStaked);
-            $user->profile?->increment('total_games_played');
+            UserProfile::query()->where('user_id', $user->id)->increment('total_games_played');
 
             // Credit single-level referrer reward once on the invited player's first game entry
             $this->referralService->rewardReferrerOnFirstPlay(
@@ -141,12 +138,34 @@ class PredictionService
                 $this->notificationService,
             );
 
+            // Verify openness and increment counters in one final write so concurrent users do not queue behind each other
+            $updatedRows = GameRound::query()
+                ->where('id', $round->id)
+                ->where('status', GameRound::STATUS_OPEN)
+                ->where('locks_at', '>', now())
+                ->update([
+                    'total_predictions' => DB::raw('total_predictions + 1'),
+                    'total_coins_staked' => DB::raw('total_coins_staked + '.(int) $coinsStaked),
+                    'updated_at' => now(),
+                ]);
+
+            if ($updatedRows === 0) {
+                throw new RoundLockedException('Round has locked. Wait for the next 60-second round.');
+            }
+
+            $round->total_predictions = (int) $round->total_predictions + 1;
+            $round->total_coins_staked = (int) $round->total_coins_staked + $coinsStaked;
+
             $newBalance = (int) $tx->balance_after;
+            $prediction->setRelation('option', $option);
+            $prediction->setRelation('round', $round);
+            $prediction->setAttribute('latest_wallet_balance', $newBalance);
+
             DB::afterCommit(function () use ($user, $prediction, $newBalance): void {
                 event(new PredictionConfirmed($user->id, $prediction, $newBalance));
             });
 
-            return $prediction->load(['option', 'round']);
+            return $prediction;
         }, 3);
     }
 }
